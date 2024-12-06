@@ -90,7 +90,6 @@ impl Endpoint {
 }
 
 impl<L: Clone> Endpoint<L> {
-
     /// Set a custom user-agent header.
     ///
     /// `user_agent` will be prepended to Tonic's default user-agent string (`tonic/x.x.x`).
@@ -325,6 +324,14 @@ impl<L: Clone> Endpoint<L> {
         self
     }
 
+    /// Sets the layer to attach to all connections created by this endpoint.
+    pub fn connection_layer(self, layer: L) -> Self {
+        Endpoint {
+            connection_layer: Some(layer),
+            ..self
+        }
+    }
+
     pub(crate) fn connector<C>(&self, c: C) -> service::Connector<C> {
         service::Connector::new(
             c,
@@ -444,18 +451,8 @@ impl<L: Clone> Endpoint<L> {
     }
 }
 
-impl<L: Clone> Endpoint<L> {
-    /// Convert an `Endpoint` from a static string.
-    ///
-    /// # Panics
-    ///
-    /// This function panics if the argument is an invalid URI.
-    ///
-    /// ```
-    /// # use tonic::transport::Endpoint;
-    /// Endpoint::from_static("https://example.com");
-    /// ```
-    pub fn from_uri_and_layer(uri: Uri, layer: L) -> Self {
+impl<L: Clone> From<(Uri, L)> for Endpoint<L> {
+    fn from((uri, layer): (Uri, L)) -> Self {
         Self {
             uri,
             origin: None,
@@ -478,14 +475,6 @@ impl<L: Clone> Endpoint<L> {
             http2_adaptive_window: None,
             executor: SharedExec::tokio(),
             connection_layer: Some(layer),
-        }
-    }
-
-    /// Sets the layer to attach to all connections created by this endpoint.
-    pub fn connection_layer(self, layer: L) -> Self {
-        Endpoint {
-            connection_layer: Some(layer),
-            ..self
         }
     }
 }
@@ -565,15 +554,17 @@ mod tests {
     #[tokio::test]
     #[ignore] // only compilation is checked
     async fn test_endpoint() {
-        let _endpoint = Endpoint::from_static("https://example.com");
+        let endpoint = Endpoint::from_static("https://example.com");
+        let _endpoint = endpoint.timeout(std::time::Duration::from_secs(5));
     }
 
     #[tokio::test]
     #[ignore] // only compilation is checked
     async fn test_endpoint_with_layer() {
-        let _endpoint: Endpoint<ConcurrencyLimitLayer> = Endpoint::from_uri_and_layer(
+        let endpoint: Endpoint<ConcurrencyLimitLayer> = Endpoint::from((
             http::Uri::from_static("https://example.com"),
             ConcurrencyLimitLayer::new(10),
-        );
+        ));
+        let _endpoint = endpoint.timeout(std::time::Duration::from_secs(5));
     }
 }

@@ -25,7 +25,7 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
-    fn new<C>(connector: C, endpoint: Endpoint, is_lazy: bool) -> Self
+    fn new<C, L: Clone>(connector: C, endpoint: Endpoint<L>, is_lazy: bool) -> Self
     where
         C: Service<Uri> + Send + 'static,
         C::Error: Into<crate::BoxError> + Send,
@@ -78,9 +78,9 @@ impl Connection {
         }
     }
 
-    pub(crate) async fn connect<C>(
+    pub(crate) async fn connect<C, L: Clone>(
         connector: C,
-        endpoint: Endpoint,
+        endpoint: Endpoint<L>,
     ) -> Result<Self, crate::BoxError>
     where
         C: Service<Uri> + Send + 'static,
@@ -91,7 +91,7 @@ impl Connection {
         Self::new(connector, endpoint, false).ready_oneshot().await
     }
 
-    pub(crate) fn lazy<C>(connector: C, endpoint: Endpoint) -> Self
+    pub(crate) fn lazy<C, L: Clone>(connector: C, endpoint: Endpoint<L>) -> Self
     where
         C: Service<Uri> + Send + 'static,
         C::Error: Into<crate::BoxError> + Send,

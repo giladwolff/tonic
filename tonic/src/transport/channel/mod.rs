@@ -147,7 +147,7 @@ impl Channel {
     /// Create a new [`Channel`] using a custom connector to the provided [Endpoint].
     ///
     /// This is a lower level API, prefer to use [`Endpoint::connect_lazy`] if you are not using a custom connector.
-    pub fn new<C>(connector: C, endpoint: Endpoint) -> Self
+    pub fn new<C, L: Clone>(connector: C, endpoint: Endpoint<L>) -> Self
     where
         C: Service<Uri> + Send + 'static,
         C::Error: Into<crate::BoxError> + Send,
@@ -168,7 +168,10 @@ impl Channel {
     /// Connect to the provided [`Endpoint`] using the provided connector, and return a new [`Channel`].
     ///
     /// This is a lower level API, prefer to use [`Endpoint::connect`] if you are not using a custom connector.
-    pub async fn connect<C>(connector: C, endpoint: Endpoint) -> Result<Self, super::Error>
+    pub async fn connect<C, L: Clone>(
+        connector: C,
+        endpoint: Endpoint<L>,
+    ) -> Result<Self, super::Error>
     where
         C: Service<Uri> + Send + 'static,
         C::Error: Into<crate::BoxError> + Send,

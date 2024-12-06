@@ -16,7 +16,10 @@ use tower_service::Service;
 ///
 /// This struct is used to build and configure HTTP/2 channels.
 #[derive(Clone)]
-pub struct Endpoint {
+pub struct Endpoint<L = tower::layer::util::Identity>
+where
+    L: Clone,
+{
     pub(crate) uri: Uri,
     pub(crate) origin: Option<Uri>,
     pub(crate) user_agent: Option<HeaderValue>,
@@ -37,6 +40,8 @@ pub struct Endpoint {
     pub(crate) connect_timeout: Option<Duration>,
     pub(crate) http2_adaptive_window: Option<bool>,
     pub(crate) executor: SharedExec,
+    #[allow(dead_code)]
+    pub(crate) connection_layer: Option<L>,
 }
 
 impl Endpoint {
@@ -82,6 +87,9 @@ impl Endpoint {
         let uri = Uri::from_maybe_shared(s.into()).map_err(|e| Error::new_invalid_uri().with(e))?;
         Ok(Self::from(uri))
     }
+}
+
+impl<L: Clone> Endpoint<L> {
 
     /// Set a custom user-agent header.
     ///
@@ -436,7 +444,53 @@ impl Endpoint {
     }
 }
 
-impl From<Uri> for Endpoint {
+impl<L: Clone> Endpoint<L> {
+    /// Convert an `Endpoint` from a static string.
+    ///
+    /// # Panics
+    ///
+    /// This function panics if the argument is an invalid URI.
+    ///
+    /// ```
+    /// # use tonic::transport::Endpoint;
+    /// Endpoint::from_static("https://example.com");
+    /// ```
+    pub fn from_uri_and_layer(uri: Uri, layer: L) -> Self {
+        Self {
+            uri,
+            origin: None,
+            user_agent: None,
+            concurrency_limit: None,
+            rate_limit: None,
+            timeout: None,
+            #[cfg(feature = "_tls-any")]
+            tls: None,
+            buffer_size: None,
+            init_stream_window_size: None,
+            init_connection_window_size: None,
+            tcp_keepalive: None,
+            tcp_nodelay: true,
+            http2_keep_alive_interval: None,
+            http2_keep_alive_timeout: None,
+            http2_keep_alive_while_idle: None,
+            http2_max_header_list_size: None,
+            connect_timeout: None,
+            http2_adaptive_window: None,
+            executor: SharedExec::tokio(),
+            connection_layer: Some(layer),
+        }
+    }
+
+    /// Sets the layer to attach to all connections created by this endpoint.
+    pub fn connection_layer(self, layer: L) -> Self {
+        Endpoint {
+            connection_layer: Some(layer),
+            ..self
+        }
+    }
+}
+
+impl<L: Clone> From<Uri> for Endpoint<L> {
     fn from(uri: Uri) -> Self {
         Self {
             uri,
@@ -459,11 +513,12 @@ impl From<Uri> for Endpoint {
             connect_timeout: None,
             http2_adaptive_window: None,
             executor: SharedExec::tokio(),
+            connection_layer: None,
         }
     }
 }
 
-impl TryFrom<Bytes> for Endpoint {
+impl<L: Clone> TryFrom<Bytes> for Endpoint<L> {
     type Error = Error;
 
     fn try_from(t: Bytes) -> Result<Self, Self::Error> {
@@ -471,7 +526,7 @@ impl TryFrom<Bytes> for Endpoint {
     }
 }
 
-impl TryFrom<String> for Endpoint {
+impl<L: Clone> TryFrom<String> for Endpoint<L> {
     type Error = Error;
 
     fn try_from(t: String) -> Result<Self, Self::Error> {
@@ -479,7 +534,7 @@ impl TryFrom<String> for Endpoint {
     }
 }
 
-impl TryFrom<&'static str> for Endpoint {
+impl<L: Clone> TryFrom<&'static str> for Endpoint<L> {
     type Error = Error;
 
     fn try_from(t: &'static str) -> Result<Self, Self::Error> {
@@ -487,16 +542,38 @@ impl TryFrom<&'static str> for Endpoint {
     }
 }
 
-impl fmt::Debug for Endpoint {
+impl<L: Clone> fmt::Debug for Endpoint<L> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Endpoint").finish()
     }
 }
 
-impl FromStr for Endpoint {
+impl<L: Clone> FromStr for Endpoint<L> {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::try_from(s.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tower::limit::ConcurrencyLimitLayer;
+
+    use crate::transport::Endpoint;
+
+    #[tokio::test]
+    #[ignore] // only compilation is checked
+    async fn test_endpoint() {
+        let _endpoint = Endpoint::from_static("https://example.com");
+    }
+
+    #[tokio::test]
+    #[ignore] // only compilation is checked
+    async fn test_endpoint_with_layer() {
+        let _endpoint: Endpoint<ConcurrencyLimitLayer> = Endpoint::from_uri_and_layer(
+            http::Uri::from_static("https://example.com"),
+            ConcurrencyLimitLayer::new(10),
+        );
     }
 }

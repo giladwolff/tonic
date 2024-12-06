@@ -16,7 +16,7 @@ use tower_service::Service;
 ///
 /// This struct is used to build and configure HTTP/2 channels.
 #[derive(Clone)]
-pub struct Endpoint<L = tower::layer::util::Identity>
+pub struct Endpoint<L = tower_layer::Identity>
 where
     L: Clone,
 {
@@ -48,7 +48,7 @@ impl Endpoint {
     // FIXME: determine if we want to expose this or not. This is really
     // just used in codegen for a shortcut.
     #[doc(hidden)]
-    pub fn new<D>(dst: D) -> Result<Self, Error>
+    pub fn new<D>(dst: D) -> Result<Endpoint<tower_layer::Identity>, Error>
     where
         D: TryInto<Self>,
         D::Error: Into<crate::BoxError>,
@@ -72,7 +72,7 @@ impl Endpoint {
     /// # use tonic::transport::Endpoint;
     /// Endpoint::from_static("https://example.com");
     /// ```
-    pub fn from_static(s: &'static str) -> Self {
+    pub fn from_static(s: &'static str) -> Endpoint<tower_layer::Identity> {
         let uri = Uri::from_static(s);
         Self::from(uri)
     }
@@ -83,7 +83,7 @@ impl Endpoint {
     /// # use tonic::transport::Endpoint;
     /// Endpoint::from_shared("https://example.com".to_string());
     /// ```
-    pub fn from_shared(s: impl Into<Bytes>) -> Result<Self, Error> {
+    pub fn from_shared(s: impl Into<Bytes>) -> Result<Endpoint<tower_layer::Identity>, Error> {
         let uri = Uri::from_maybe_shared(s.into()).map_err(|e| Error::new_invalid_uri().with(e))?;
         Ok(Self::from(uri))
     }
@@ -518,7 +518,7 @@ impl<L: Clone> From<Uri> for Endpoint<L> {
     }
 }
 
-impl<L: Clone> TryFrom<Bytes> for Endpoint<L> {
+impl TryFrom<Bytes> for Endpoint {
     type Error = Error;
 
     fn try_from(t: Bytes) -> Result<Self, Self::Error> {
@@ -526,7 +526,7 @@ impl<L: Clone> TryFrom<Bytes> for Endpoint<L> {
     }
 }
 
-impl<L: Clone> TryFrom<String> for Endpoint<L> {
+impl TryFrom<String> for Endpoint {
     type Error = Error;
 
     fn try_from(t: String) -> Result<Self, Self::Error> {
@@ -534,7 +534,7 @@ impl<L: Clone> TryFrom<String> for Endpoint<L> {
     }
 }
 
-impl<L: Clone> TryFrom<&'static str> for Endpoint<L> {
+impl TryFrom<&'static str> for Endpoint {
     type Error = Error;
 
     fn try_from(t: &'static str) -> Result<Self, Self::Error> {
@@ -542,13 +542,13 @@ impl<L: Clone> TryFrom<&'static str> for Endpoint<L> {
     }
 }
 
-impl<L: Clone> fmt::Debug for Endpoint<L> {
+impl fmt::Debug for Endpoint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Endpoint").finish()
     }
 }
 
-impl<L: Clone> FromStr for Endpoint<L> {
+impl FromStr for Endpoint {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {

@@ -16,9 +16,11 @@ use tower_service::Service;
 ///
 /// This struct is used to build and configure HTTP/2 channels.
 #[derive(Clone)]
-pub struct Endpoint<L = tower_layer::Identity>
+pub struct Endpoint<S = (), L = tower_layer::Identity>
 where
+    L: tower_layer::Layer<S> + Clone,
     L: Clone,
+    S: Clone,
 {
     pub(crate) uri: Uri,
     pub(crate) origin: Option<Uri>,
@@ -42,13 +44,14 @@ where
     pub(crate) executor: SharedExec,
     #[allow(dead_code)]
     pub(crate) connection_layer: Option<L>,
+    phantom: std::marker::PhantomData<S>,
 }
 
 impl Endpoint {
     // FIXME: determine if we want to expose this or not. This is really
     // just used in codegen for a shortcut.
     #[doc(hidden)]
-    pub fn new<D>(dst: D) -> Result<Endpoint<tower_layer::Identity>, Error>
+    pub fn new<D>(dst: D) -> Result<Endpoint<(), tower_layer::Identity>, Error>
     where
         D: TryInto<Self>,
         D::Error: Into<crate::BoxError>,
@@ -72,7 +75,7 @@ impl Endpoint {
     /// # use tonic::transport::Endpoint;
     /// Endpoint::from_static("https://example.com");
     /// ```
-    pub fn from_static(s: &'static str) -> Endpoint<tower_layer::Identity> {
+    pub fn from_static(s: &'static str) -> Endpoint<(), tower_layer::Identity> {
         let uri = Uri::from_static(s);
         Self::from(uri)
     }
@@ -83,13 +86,13 @@ impl Endpoint {
     /// # use tonic::transport::Endpoint;
     /// Endpoint::from_shared("https://example.com".to_string());
     /// ```
-    pub fn from_shared(s: impl Into<Bytes>) -> Result<Endpoint<tower_layer::Identity>, Error> {
+    pub fn from_shared(s: impl Into<Bytes>) -> Result<Endpoint<(), tower_layer::Identity>, Error> {
         let uri = Uri::from_maybe_shared(s.into()).map_err(|e| Error::new_invalid_uri().with(e))?;
         Ok(Self::from(uri))
     }
 }
 
-impl<L: Clone> Endpoint<L> {
+impl<S: Clone, L: tower_layer::Layer<S> + Clone> Endpoint<S, L> {
     /// Set a custom user-agent header.
     ///
     /// `user_agent` will be prepended to Tonic's default user-agent string (`tonic/x.x.x`).
@@ -101,7 +104,7 @@ impl<L: Clone> Endpoint<L> {
     /// builder.user_agent("Greeter").expect("Greeter should be a valid header value");
     /// // user-agent: "Greeter tonic/x.x.x"
     /// ```
-    pub fn user_agent<T>(self, user_agent: T) -> Result<Self, Error>
+    pub fn user_agent<T>(self, user_agent: T) -> Result<Endpoint<S, L>, Error>
     where
         T: TryInto<HeaderValue>,
     {
@@ -126,7 +129,7 @@ impl<L: Clone> Endpoint<L> {
     /// builder.origin("https://example.com".parse().expect("http://example.com must be a valid URI"));
     /// // origin: "https://example.com"
     /// ```
-    pub fn origin(self, origin: Uri) -> Self {
+    pub fn origin(self, origin: Uri) -> Endpoint<S, L> {
         Endpoint {
             origin: Some(origin),
             ..self
@@ -149,7 +152,7 @@ impl<L: Clone> Endpoint<L> {
     /// for that use [`Request::set_timeout`].
     ///
     /// [`Request::set_timeout`]: crate::Request::set_timeout
-    pub fn timeout(self, dur: Duration) -> Self {
+    pub fn timeout(self, dur: Duration) -> Endpoint<S, L> {
         Endpoint {
             timeout: Some(dur),
             ..self
@@ -166,7 +169,7 @@ impl<L: Clone> Endpoint<L> {
     /// # let mut builder = Endpoint::from_static("https://example.com");
     /// builder.connect_timeout(Duration::from_secs(5));
     /// ```
-    pub fn connect_timeout(self, dur: Duration) -> Self {
+    pub fn connect_timeout(self, dur: Duration) -> Endpoint<S, L> {
         Endpoint {
             connect_timeout: Some(dur),
             ..self
@@ -181,7 +184,7 @@ impl<L: Clone> Endpoint<L> {
     ///
     /// Default is no keepalive (`None`)
     ///
-    pub fn tcp_keepalive(self, tcp_keepalive: Option<Duration>) -> Self {
+    pub fn tcp_keepalive(self, tcp_keepalive: Option<Duration>) -> Endpoint<S, L> {
         Endpoint {
             tcp_keepalive,
             ..self
@@ -195,7 +198,7 @@ impl<L: Clone> Endpoint<L> {
     /// # let mut builder = Endpoint::from_static("https://example.com");
     /// builder.concurrency_limit(256);
     /// ```
-    pub fn concurrency_limit(self, limit: usize) -> Self {
+    pub fn concurrency_limit(self, limit: usize) -> Endpoint<S, L> {
         Endpoint {
             concurrency_limit: Some(limit),
             ..self
@@ -210,7 +213,7 @@ impl<L: Clone> Endpoint<L> {
     /// # let mut builder = Endpoint::from_static("https://example.com");
     /// builder.rate_limit(32, Duration::from_secs(1));
     /// ```
-    pub fn rate_limit(self, limit: u64, duration: Duration) -> Self {
+    pub fn rate_limit(self, limit: u64, duration: Duration) -> Endpoint<S, L> {
         Endpoint {
             rate_limit: Some((limit, duration)),
             ..self
@@ -223,7 +226,7 @@ impl<L: Clone> Endpoint<L> {
     /// Default is 65,535
     ///
     /// [spec]: https://httpwg.org/specs/rfc9113.html#InitialWindowSize
-    pub fn initial_stream_window_size(self, sz: impl Into<Option<u32>>) -> Self {
+    pub fn initial_stream_window_size(self, sz: impl Into<Option<u32>>) -> Endpoint<S, L> {
         Endpoint {
             init_stream_window_size: sz.into(),
             ..self
@@ -233,7 +236,7 @@ impl<L: Clone> Endpoint<L> {
     /// Sets the max connection-level flow control for HTTP2
     ///
     /// Default is 65,535
-    pub fn initial_connection_window_size(self, sz: impl Into<Option<u32>>) -> Self {
+    pub fn initial_connection_window_size(self, sz: impl Into<Option<u32>>) -> Endpoint<S, L> {
         Endpoint {
             init_connection_window_size: sz.into(),
             ..self
@@ -243,7 +246,7 @@ impl<L: Clone> Endpoint<L> {
     /// Sets the tower service default internal buffer size
     ///
     /// Default is 1024
-    pub fn buffer_size(self, sz: impl Into<Option<usize>>) -> Self {
+    pub fn buffer_size(self, sz: impl Into<Option<usize>>) -> Endpoint<S, L> {
         Endpoint {
             buffer_size: sz.into(),
             ..self
@@ -252,7 +255,7 @@ impl<L: Clone> Endpoint<L> {
 
     /// Configures TLS for the endpoint.
     #[cfg(feature = "_tls-any")]
-    pub fn tls_config(self, tls_config: ClientTlsConfig) -> Result<Self, Error> {
+    pub fn tls_config(self, tls_config: ClientTlsConfig) -> Result<Endpoint<S, L>, Error> {
         Ok(Endpoint {
             tls: Some(
                 tls_config
@@ -264,7 +267,7 @@ impl<L: Clone> Endpoint<L> {
     }
 
     /// Set the value of `TCP_NODELAY` option for accepted connections. Enabled by default.
-    pub fn tcp_nodelay(self, enabled: bool) -> Self {
+    pub fn tcp_nodelay(self, enabled: bool) -> Endpoint<S, L> {
         Endpoint {
             tcp_nodelay: enabled,
             ..self
@@ -272,7 +275,7 @@ impl<L: Clone> Endpoint<L> {
     }
 
     /// Set http2 KEEP_ALIVE_INTERVAL. Uses `hyper`'s default otherwise.
-    pub fn http2_keep_alive_interval(self, interval: Duration) -> Self {
+    pub fn http2_keep_alive_interval(self, interval: Duration) -> Endpoint<S, L> {
         Endpoint {
             http2_keep_alive_interval: Some(interval),
             ..self
@@ -280,7 +283,7 @@ impl<L: Clone> Endpoint<L> {
     }
 
     /// Set http2 KEEP_ALIVE_TIMEOUT. Uses `hyper`'s default otherwise.
-    pub fn keep_alive_timeout(self, duration: Duration) -> Self {
+    pub fn keep_alive_timeout(self, duration: Duration) -> Endpoint<S, L> {
         Endpoint {
             http2_keep_alive_timeout: Some(duration),
             ..self
@@ -288,7 +291,7 @@ impl<L: Clone> Endpoint<L> {
     }
 
     /// Set http2 KEEP_ALIVE_WHILE_IDLE. Uses `hyper`'s default otherwise.
-    pub fn keep_alive_while_idle(self, enabled: bool) -> Self {
+    pub fn keep_alive_while_idle(self, enabled: bool) -> Endpoint<S, L> {
         Endpoint {
             http2_keep_alive_while_idle: Some(enabled),
             ..self
@@ -296,7 +299,7 @@ impl<L: Clone> Endpoint<L> {
     }
 
     /// Sets whether to use an adaptive flow control. Uses `hyper`'s default otherwise.
-    pub fn http2_adaptive_window(self, enabled: bool) -> Self {
+    pub fn http2_adaptive_window(self, enabled: bool) -> Endpoint<S, L> {
         Endpoint {
             http2_adaptive_window: Some(enabled),
             ..self
@@ -306,7 +309,7 @@ impl<L: Clone> Endpoint<L> {
     /// Sets the max size of received header frames.
     ///
     /// This will default to whatever the default in hyper is. As of v1.4.1, it is 16 KiB.
-    pub fn http2_max_header_list_size(self, size: u32) -> Self {
+    pub fn http2_max_header_list_size(self, size: u32) -> Endpoint<S, L> {
         Endpoint {
             http2_max_header_list_size: Some(size),
             ..self
@@ -316,7 +319,7 @@ impl<L: Clone> Endpoint<L> {
     /// Sets the executor used to spawn async tasks.
     ///
     /// Uses `tokio::spawn` by default.
-    pub fn executor<E>(mut self, executor: E) -> Self
+    pub fn executor<E>(mut self, executor: E) -> Endpoint<S, L>
     where
         E: Executor<Pin<Box<dyn Future<Output = ()> + Send>>> + Send + Sync + 'static,
     {
@@ -325,7 +328,7 @@ impl<L: Clone> Endpoint<L> {
     }
 
     /// Sets the layer to attach to all connections created by this endpoint.
-    pub fn connection_layer(self, layer: L) -> Self {
+    pub fn connection_layer(self, layer: L) -> Endpoint<S, L> {
         Endpoint {
             connection_layer: Some(layer),
             ..self
@@ -451,7 +454,7 @@ impl<L: Clone> Endpoint<L> {
     }
 }
 
-impl<L: Clone> From<(Uri, L)> for Endpoint<L> {
+impl<S: Clone, L: tower_layer::Layer<S> + Clone> From<(Uri, L)> for Endpoint<S, L> {
     fn from((uri, layer): (Uri, L)) -> Self {
         Self {
             uri,
@@ -475,11 +478,12 @@ impl<L: Clone> From<(Uri, L)> for Endpoint<L> {
             http2_adaptive_window: None,
             executor: SharedExec::tokio(),
             connection_layer: Some(layer),
+            phantom: std::marker::PhantomData,
         }
     }
 }
 
-impl<L: Clone> From<Uri> for Endpoint<L> {
+impl<S: Clone, L: tower_layer::Layer<S> + Clone> From<Uri> for Endpoint<S, L> {
     fn from(uri: Uri) -> Self {
         Self {
             uri,
@@ -503,6 +507,7 @@ impl<L: Clone> From<Uri> for Endpoint<L> {
             http2_adaptive_window: None,
             executor: SharedExec::tokio(),
             connection_layer: None,
+            phantom: std::marker::PhantomData,
         }
     }
 }
@@ -547,7 +552,7 @@ impl FromStr for Endpoint {
 
 #[cfg(test)]
 mod tests {
-    use tower::limit::ConcurrencyLimitLayer;
+    use tower::{limit::{ConcurrencyLimitLayer, RateLimitLayer}, util::BoxService, Layer, ServiceBuilder};
 
     use crate::transport::Endpoint;
 
@@ -558,13 +563,36 @@ mod tests {
         let _endpoint = endpoint.timeout(std::time::Duration::from_secs(5));
     }
 
+    #[derive(Clone)]
+    struct MyService;
+
+    impl tower::Service<()> for MyService {
+        type Response = ();
+        type Error = ();
+        type Future = std::future::Ready<Result<(), ()>>;
+
+        fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), ()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, _: ()) -> Self::Future {
+            std::future::ready(Ok(()))
+        }
+    }
+
     #[tokio::test]
     #[ignore] // only compilation is checked
     async fn test_endpoint_with_layer() {
-        let endpoint: Endpoint<ConcurrencyLimitLayer> = Endpoint::from((
+        let endpoint: Endpoint<MyService, ConcurrencyLimitLayer> = Endpoint::from((
             http::Uri::from_static("https://example.com"),
             ConcurrencyLimitLayer::new(10),
         ));
-        let _endpoint = endpoint.timeout(std::time::Duration::from_secs(5));
+        let endpoint = endpoint.timeout(std::time::Duration::from_secs(5));
+        let stack = ServiceBuilder::new()
+            .option_layer(endpoint.connection_layer.clone())
+            .option_layer(endpoint.concurrency_limit.map(ConcurrencyLimitLayer::new))
+            .option_layer(endpoint.rate_limit.map(|(l, d)| RateLimitLayer::new(l, d)))
+            .into_inner();
+        let _box_service = BoxService::new(stack.layer(MyService));
     }
 }

@@ -25,7 +25,7 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
-    fn new<C, L: Clone>(connector: C, endpoint: Endpoint<L>, is_lazy: bool) -> Self
+    fn new<C, S: Clone, L: tower_layer::Layer<S> + Clone>(connector: C, endpoint: Endpoint<S, L>, is_lazy: bool) -> Self
     where
         C: Service<Uri> + Send + 'static,
         C::Error: Into<crate::BoxError> + Send,
@@ -61,9 +61,9 @@ impl Connection {
 
                 AddOrigin::new(s, origin)
             })
+//            .option_layer(endpoint.connection_layer.clone())
             .layer_fn(|s| UserAgent::new(s, endpoint.user_agent.clone()))
             .layer_fn(|s| GrpcTimeout::new(s, endpoint.timeout))
-            .option_layer(endpoint.connection_layer.clone())
             .option_layer(endpoint.concurrency_limit.map(ConcurrencyLimitLayer::new))
             .option_layer(endpoint.rate_limit.map(|(l, d)| RateLimitLayer::new(l, d)))
             .into_inner();
@@ -78,9 +78,9 @@ impl Connection {
         }
     }
 
-    pub(crate) async fn connect<C, L: Clone>(
+    pub(crate) async fn connect<C, S: Clone, L: tower_layer::Layer<S> + Clone>(
         connector: C,
-        endpoint: Endpoint<L>,
+        endpoint: Endpoint<S, L>,
     ) -> Result<Self, crate::BoxError>
     where
         C: Service<Uri> + Send + 'static,
@@ -91,7 +91,7 @@ impl Connection {
         Self::new(connector, endpoint, false).ready_oneshot().await
     }
 
-    pub(crate) fn lazy<C, L: Clone>(connector: C, endpoint: Endpoint<L>) -> Self
+    pub(crate) fn lazy<C, S: Clone, L: tower_layer::Layer<S> + Clone>(connector: C, endpoint: Endpoint<S, L>) -> Self
     where
         C: Service<Uri> + Send + 'static,
         C::Error: Into<crate::BoxError> + Send,

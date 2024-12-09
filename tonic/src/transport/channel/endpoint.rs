@@ -4,7 +4,9 @@ use super::service::{self, Executor, SharedExec};
 use super::Channel;
 #[cfg(feature = "_tls-any")]
 use super::ClientTlsConfig;
+use crate::body::Body;
 use crate::transport::Error;
+use crate::Request;
 use bytes::Bytes;
 use http::{uri::Uri, HeaderValue};
 use hyper::rt;
@@ -92,7 +94,7 @@ impl Endpoint {
     }
 }
 
-impl<S: Clone, L: tower_layer::Layer<S> + Clone> Endpoint<S, L> {
+impl<S: Service<Request<Body>> + Clone, L: tower_layer::Layer<S> + Clone> Endpoint<S, L> {
     /// Set a custom user-agent header.
     ///
     /// `user_agent` will be prepended to Tonic's default user-agent string (`tonic/x.x.x`).
@@ -454,7 +456,7 @@ impl<S: Clone, L: tower_layer::Layer<S> + Clone> Endpoint<S, L> {
     }
 }
 
-impl<S: Clone, L: tower_layer::Layer<S> + Clone> From<(Uri, L)> for Endpoint<S, L> {
+impl<S: Service<Request<Body>> + Clone, L: tower_layer::Layer<S> + Clone> From<(Uri, L)> for Endpoint<S, L> {
     fn from((uri, layer): (Uri, L)) -> Self {
         Self {
             uri,
@@ -555,6 +557,7 @@ mod tests {
     use tower::{limit::{ConcurrencyLimitLayer, RateLimitLayer}, util::BoxService, Layer, ServiceBuilder};
 
     use crate::transport::Endpoint;
+    use super::*;
 
     #[tokio::test]
     #[ignore] // only compilation is checked
@@ -566,7 +569,7 @@ mod tests {
     #[derive(Clone)]
     struct MyService;
 
-    impl tower::Service<()> for MyService {
+    impl tower::Service<Request<Body>> for MyService {
         type Response = ();
         type Error = ();
         type Future = std::future::Ready<Result<(), ()>>;
@@ -575,7 +578,7 @@ mod tests {
             std::task::Poll::Ready(Ok(()))
         }
 
-        fn call(&mut self, _: ()) -> Self::Future {
+        fn call(&mut self, _req: Request<Body>) -> Self::Future {
             std::future::ready(Ok(()))
         }
     }

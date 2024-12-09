@@ -61,7 +61,8 @@ impl Connection {
 
                 AddOrigin::new(s, origin)
             })
-            .option_layer(endpoint.connection_layer.clone())
+            .option_layer(endpoint.connection_service.clone())
+            .service()
 //            .layer_fn(|s| UserAgent::new(s, endpoint.user_agent.clone()))
 //            .layer_fn(|s| GrpcTimeout::new(s, endpoint.timeout))
 //            .option_layer(endpoint.concurrency_limit.map(ConcurrencyLimitLayer::new))

@@ -155,28 +155,38 @@ impl tower::Service<Request<Body>> for SendRequest {
     }
 }
 
-struct MakeSendRequestService<C> {
+struct MakeSendRequestService<C, L>
+where
+    L: Layer<SendRequest, Service = SendRequest>,
+{
     connector: C,
     executor: SharedExec,
     settings: Builder<SharedExec>,
+    layer: Option<L>,
 }
 
-impl<C> MakeSendRequestService<C> {
+impl<C, L> MakeSendRequestService<C, L>
+where
+    L: Layer<SendRequest, Service = SendRequest>,
+
+{
     fn new(connector: C, executor: SharedExec, settings: Builder<SharedExec>) -> Self {
         Self {
             connector,
             executor,
             settings,
+            layer: None,
         }
     }
 }
 
-impl<C> tower::Service<Uri> for MakeSendRequestService<C>
+impl<C, L> tower::Service<Uri> for MakeSendRequestService<C, L>
 where
     C: Service<Uri> + Send + 'static,
     C::Error: Into<crate::BoxError> + Send,
     C::Future: Send,
     C::Response: rt::Read + rt::Write + Unpin + Send,
+    L: Layer<SendRequest, Service = SendRequest>,
 {
     type Response = SendRequest;
     type Error = crate::BoxError;
@@ -203,8 +213,35 @@ where
                     }
                 }) as _,
             );
+            let service_builder = ServiceBuilder::new()
+                .option_layer(self.layer)
+                .into_inner()
+                .layer(SendRequest::from(send_request));
 
-            Ok(SendRequest::from(send_request))
+            Ok(service_builder)
+            /*
+                    let stack = ServiceBuilder::new()
+                        .layer_fn(|s| {
+                            let origin = endpoint.origin.as_ref().unwrap_or(&endpoint.uri).clone();
+
+                            AddOrigin::new(s, origin)
+                        })
+                        .layer_fn(|s| UserAgent::new(s, endpoint.user_agent.clone()))
+                        .layer_fn(|s| GrpcTimeout::new(s, endpoint.timeout))
+                        .option_layer(endpoint.concurrency_limit.map(ConcurrencyLimitLayer::new))
+                        .option_layer(endpoint.rate_limit.map(|(l, d)| RateLimitLayer::new(l, d)))
+                        .into_inner();
+
+                    let make_service =
+                        MakeSendRequestService::new(connector, endpoint.executor.clone(), settings);
+
+                    let conn = Reconnect::new(make_service, endpoint.uri.clone(), is_lazy);
+
+                    Self {
+                        inner: BoxService::new(stack.layer(conn)),
+                    }
+
+            */
         })
     }
 }

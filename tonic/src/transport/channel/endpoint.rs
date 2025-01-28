@@ -4,11 +4,14 @@ use super::service::{self, Executor, SharedExec};
 use super::Channel;
 #[cfg(feature = "_tls-any")]
 use super::ClientTlsConfig;
+use crate::body::Body;
 use crate::transport::Error;
+use crate::BoxError;
 use bytes::Bytes;
 use http::{uri::Uri, HeaderValue};
 use hyper::rt;
 use hyper_util::client::legacy::connect::HttpConnector;
+use tower::util::BoxLayer;
 use std::{fmt, future::Future, pin::Pin, str::FromStr, time::Duration};
 use tower_service::Service;
 
@@ -16,7 +19,11 @@ use tower_service::Service;
 ///
 /// This struct is used to build and configure HTTP/2 channels.
 #[derive(Clone)]
-pub struct Endpoint {
+pub struct Endpoint<ReqBody = Body, Res = Body, E=BoxError, In = service::Connector<HttpConnector>> 
+where 
+    In: Service<Uri> + Send + 'static,
+    E: Into<crate::BoxError> + Send,
+{
     pub(crate) uri: Uri,
     pub(crate) origin: Option<Uri>,
     pub(crate) user_agent: Option<HeaderValue>,
@@ -37,6 +44,7 @@ pub struct Endpoint {
     pub(crate) connect_timeout: Option<Duration>,
     pub(crate) http2_adaptive_window: Option<bool>,
     pub(crate) executor: SharedExec,
+    pub(crate) extension: BoxLayer<In, ReqBody, Res, E>
 }
 
 impl Endpoint {
